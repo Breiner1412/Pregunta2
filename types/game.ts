@@ -1,3 +1,12 @@
+import type { z } from 'zod'
+import type {
+  esquemaPartidaIniciada,
+  esquemaPasoPartida,
+  esquemaPreguntaJuego,
+  esquemaRespuestaVerificada,
+  esquemaResultadoPartida,
+} from '@/lib/validacion'
+
 export interface Categoria {
   id: string
   nombre: string
@@ -16,37 +25,14 @@ export interface Pregunta {
 
 // Versión que viaja al navegador DURANTE el juego: nunca incluye la
 // respuesta correcta, para que no se pueda ver antes de responder.
-export interface PreguntaJuego {
-  id: string
-  categoria_id: string | null
-  pregunta: string
-  opciones: string[]
-  dificultad: number
-}
-
-export type EstadoJuego = 'seleccion' | 'jugando' | 'resultado'
+export type PreguntaJuego = z.infer<typeof esquemaPreguntaJuego>
 
 // La partida vive en el servidor: estas son sus respuestas a cada paso.
-export interface ResultadoPartida {
-  correctas: number
-  puntaje: number
-  total_respondidas: number
-}
-
-export type PasoPartida =
-  | { terminada: false; pregunta: PreguntaJuego; numero: number; vidas: number; puntaje: number }
-  | { terminada: true; resultado: ResultadoPartida }
-
-export type PartidaIniciada = PasoPartida & { partida_id: string }
-
-export interface RespuestaVerificada {
-  correcta: boolean
-  respuesta_correcta: number
-  vidas: number
-  puntaje: number
-  terminada: boolean
-  resultado: ResultadoPartida | null
-}
+// Los tipos salen de los esquemas de lib/validacion.ts.
+export type ResultadoPartida = z.infer<typeof esquemaResultadoPartida>
+export type PasoPartida = z.infer<typeof esquemaPasoPartida>
+export type PartidaIniciada = z.infer<typeof esquemaPartidaIniciada>
+export type RespuestaVerificada = z.infer<typeof esquemaRespuestaVerificada>
 
 export interface PerfilRanking {
   usuario_id: string

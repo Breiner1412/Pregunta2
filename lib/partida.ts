@@ -1,12 +1,12 @@
 import 'server-only'
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import type { z } from 'zod'
+import { crearClienteServidor } from '@/lib/supabase/server'
 import { identificarCliente, permitirPeticion, type LimiteTasa } from '@/lib/rate-limit'
-
 
 // Id del usuario con sesión, o null si juega como invitado.
 export async function obtenerUsuarioId(): Promise<string | null> {
-  const supabase = await createClient()
+  const supabase = await crearClienteServidor()
   const {
     data: { user },
   } = await supabase.auth.getUser()
@@ -28,10 +28,7 @@ export function limitarTasa(
 ): NextResponse | null {
   const clave = `${accion}:${identificarCliente(request, usuarioId)}`
   if (permitirPeticion(clave, LIMITES[accion])) return null
-  return NextResponse.json(
-    { error: 'Demasiadas peticiones, espera un momento' },
-    { status: 429 }
-  )
+  return NextResponse.json({ error: 'Demasiadas peticiones, espera un momento' }, { status: 429 })
 }
 
 export function datosInvalidos() {
@@ -54,4 +51,19 @@ export function respuestaDeError(error: { message: string }, contexto: string) {
   }
   console.error(`[${contexto}]`, error)
   return NextResponse.json({ error: 'Error interno' }, { status: 500 })
+}
+
+// Valida el jsonb que devuelve una función SQL antes de mandarlo al
+// navegador: si la forma cambió en la base, falla aquí con un log claro.
+export function respuestaValidada<T extends z.ZodType>(
+  datos: unknown,
+  esquema: T,
+  contexto: string
+) {
+  const resultado = esquema.safeParse(datos)
+  if (!resultado.success) {
+    console.error(`[${contexto}] respuesta de la base con forma inesperada`, resultado.error.issues)
+    return NextResponse.json({ error: 'Error interno' }, { status: 500 })
+  }
+  return NextResponse.json(resultado.data)
 }

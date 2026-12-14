@@ -1,17 +1,17 @@
 import 'server-only'
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { crearClienteServidor } from '@/lib/supabase/server'
 
-type ClienteSupabase = Awaited<ReturnType<typeof createClient>>
+type ClienteServidor = Awaited<ReturnType<typeof crearClienteServidor>>
 
 export type VerificacionAdmin =
-  | { ok: true; supabase: ClienteSupabase; usuarioId: string }
+  | { ok: true; supabase: ClienteServidor; usuarioId: string }
   | { ok: false; respuesta: NextResponse }
 
 // Comprueba en el servidor que la sesión sea de un admin de trivia.admins.
 // El rol nunca sale del usuario de auth (compartido con otra app).
 export async function verificarAdmin(): Promise<VerificacionAdmin> {
-  const supabase = await createClient()
+  const supabase = await crearClienteServidor()
   const {
     data: { user },
   } = await supabase.auth.getUser()

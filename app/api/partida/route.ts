@@ -1,8 +1,12 @@
-import { NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { datosInvalidos, limitarTasa, obtenerUsuarioId, respuestaDeError } from '@/lib/partida'
-import { esquemaIniciarPartida, leerCuerpoValidado } from '@/lib/validacion'
-import type { PasoPartida } from '@/types/game'
+import { crearClienteAdmin } from '@/lib/supabase/admin'
+import {
+  datosInvalidos,
+  limitarTasa,
+  obtenerUsuarioId,
+  respuestaDeError,
+  respuestaValidada,
+} from '@/lib/partida'
+import { esquemaIniciarPartida, esquemaPartidaIniciada, leerCuerpoValidado } from '@/lib/validacion'
 
 // Crea una partida y devuelve su primera pregunta.
 export async function POST(request: Request) {
@@ -13,7 +17,7 @@ export async function POST(request: Request) {
   const limitado = limitarTasa(request, usuarioId, 'iniciar')
   if (limitado) return limitado
 
-  const admin = createAdminClient()
+  const admin = crearClienteAdmin()
 
   // undefined = parámetro omitido, que en SQL vale null (invitado / Mezclado).
   const { data: partidaId, error } = await admin.rpc('iniciar_partida', {
@@ -28,6 +32,10 @@ export async function POST(request: Request) {
   })
   if (errorPaso) return respuestaDeError(errorPaso, 'iniciar-partida')
 
-  // paso es el jsonb que arma servir_siguiente_pregunta (forma PasoPartida).
-  return NextResponse.json({ partida_id: partidaId, ...(paso as unknown as PasoPartida) })
+  const pasoObjeto = typeof paso === 'object' && paso !== null && !Array.isArray(paso) ? paso : {}
+  return respuestaValidada(
+    { partida_id: partidaId, ...pasoObjeto },
+    esquemaPartidaIniciada,
+    'iniciar-partida'
+  )
 }

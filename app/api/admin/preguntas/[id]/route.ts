@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { verificarAdmin } from '@/lib/admin'
-import { esquemaUuid } from '@/lib/validacion'
+import { esquemaAprobarPregunta, esquemaUuid } from '@/lib/validacion'
 
 type Contexto = { params: Promise<{ id: string }> }
 
@@ -9,21 +9,49 @@ async function leerId(contexto: Contexto): Promise<string | null> {
   return esquemaUuid.safeParse(id).success ? id : null
 }
 
-// Aprueba una pregunta pendiente: pasa a la rotación del juego.
-export async function PATCH(_request: Request, contexto: Contexto) {
+// Cuerpo opcional: vacío = aprobar tal cual; con campos = aprobar corregida.
+// Devuelve null si el cuerpo existe pero no es válido.
+async function leerCorrecciones(request: Request) {
+  const texto = await request.text()
+  if (!texto.trim()) return {}
+  try {
+    const resultado = esquemaAprobarPregunta.safeParse(JSON.parse(texto))
+    return resultado.success ? resultado.data : null
+  } catch {
+    return null
+  }
+}
+
+// Aprueba una pendiente (opcionalmente corrigiéndola): pasa a la rotación del juego.
+export async function PATCH(request: Request, contexto: Contexto) {
   const admin = await verificarAdmin()
   if (!admin.ok) return admin.respuesta
 
   const id = await leerId(contexto)
   if (!id) return NextResponse.json({ error: 'Id inválido' }, { status: 400 })
 
+  const correcciones = await leerCorrecciones(request)
+  if (!correcciones) {
+    return NextResponse.json(
+      { error: 'Corrección inválida: 4 opciones distintas, respuesta 0 a 3 y dificultad 1 a 5' },
+      { status: 400 }
+    )
+  }
+
   const { data, error } = await admin.supabase
     .from('preguntas')
-    .update({ revisada: true })
+    .update({ ...correcciones, revisada: true })
     .eq('id', id)
     .select('id')
 
   if (error) {
+    // 23505: la corrección dejó la pregunta igual a otra de la categoría.
+    if (error.code === '23505') {
+      return NextResponse.json(
+        { error: 'Ya existe una pregunta igual en esa categoría' },
+        { status: 409 }
+      )
+    }
     console.error('[aprobar-pregunta]', error)
     return NextResponse.json({ error: 'No se pudo aprobar la pregunta' }, { status: 500 })
   }

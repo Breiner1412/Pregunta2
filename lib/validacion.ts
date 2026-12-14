@@ -40,6 +40,72 @@ export const esquemaGenerarPreguntas = z.object({
   dificultad: z.int().min(1).max(5).optional(),
 })
 
+// Contenido de una pregunta escrita por la IA o corregida por un admin.
+// Cuatro opciones distintas: con dos iguales la pregunta es ambigua.
+export const esquemaContenidoPregunta = z.object({
+  pregunta: z.string().trim().min(1).max(300),
+  opciones: z
+    .array(z.string().trim().min(1).max(150))
+    .length(CANTIDAD_OPCIONES)
+    .refine(
+      (opciones) =>
+        new Set(opciones.map((o) => o.toLocaleLowerCase('es'))).size === opciones.length,
+      'opciones repetidas'
+    ),
+  respuesta_correcta: z
+    .int()
+    .min(0)
+    .max(CANTIDAD_OPCIONES - 1),
+  dificultad: z.int().min(1).max(5),
+})
+
+// Aprobar una pregunta, opcionalmente corrigiéndola antes (cuerpo vacío =
+// aprobarla tal cual).
+export const esquemaAprobarPregunta = esquemaContenidoPregunta.partial()
+
+// --- Respuestas de la partida (jsonb que arman las funciones SQL) ---
+// Se validan en el servidor al salir de la base y en el navegador al
+// llegar, para no depender de un cast si la forma cambia.
+
+export const esquemaPreguntaJuego = z.object({
+  id: esquemaUuid,
+  categoria_id: esquemaUuid.nullable(),
+  pregunta: z.string(),
+  opciones: esquemaOpciones,
+  dificultad: z.int(),
+})
+
+export const esquemaResultadoPartida = z.object({
+  correctas: z.int(),
+  puntaje: z.int(),
+  total_respondidas: z.int(),
+})
+
+export const esquemaPasoPartida = z.discriminatedUnion('terminada', [
+  z.object({
+    terminada: z.literal(false),
+    pregunta: esquemaPreguntaJuego,
+    numero: z.int(),
+    vidas: z.int(),
+    puntaje: z.int(),
+  }),
+  z.object({ terminada: z.literal(true), resultado: esquemaResultadoPartida }),
+])
+
+export const esquemaPartidaIniciada = z.intersection(
+  esquemaPasoPartida,
+  z.object({ partida_id: esquemaUuid })
+)
+
+export const esquemaRespuestaVerificada = z.object({
+  correcta: z.boolean(),
+  respuesta_correcta: z.int(),
+  vidas: z.int(),
+  puntaje: z.int(),
+  terminada: z.boolean(),
+  resultado: esquemaResultadoPartida.nullable(),
+})
+
 // Lee el cuerpo JSON y lo valida contra `esquema`. Devuelve null si no es
 // JSON o no cumple el esquema.
 export async function leerCuerpoValidado<T extends z.ZodType>(
