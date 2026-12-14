@@ -213,6 +213,15 @@ npx supabase gen types typescript --schema trivia \
 npm run dev
 ```
 
+### Verificar
+
+```bash
+npm test             # tests unitarios (Vitest)
+npm run typecheck    # tipos de rutas de Next + tsc
+npm run lint
+npm run format:check # Prettier
+```
+
 Abra [http://localhost:3000](http://localhost:3000).
 
 > El servicio de correo por defecto de Supabase está limitado a 2 correos
@@ -380,16 +389,27 @@ solo escucha en la red de Docker de Supabase), use
 
 ```
 app/
-  jugar/                     → pantalla de juego
-  ranking/                    → ranking global por categoría
-  admin/preguntas/              → generar y revisar preguntas de IA
+  layout.tsx                 → cabecera común (lee la sesión en el servidor)
+  jugar/
+    page.tsx                 → lee categorías y sesión en el servidor
+    _partida/                → reducer puro del juego + hook que llama a la API
+    _componentes/            → selección, pregunta (con temporizador), resultado
+  ranking/                   → ranking por categoría (?categoria=slug), en el servidor
+  admin/preguntas/           → generar, corregir, aprobar y rechazar preguntas de IA
   api/
-    partida/                      → inicia la partida, sirve preguntas y corrige respuestas
-    admin/generar-preguntas/          → llama a Gemini y guarda preguntas sin revisar
-lib/supabase/                  → clientes de Supabase (navegador / servidor / service_role)
-supabase/schema.sql              → tablas, políticas RLS y funciones, listo para correr
-scripts/migracion/               → migración de datos desde Supabase en la nube
-Dockerfile, docker-compose.yml   → imagen standalone y servicio detrás de Caddy
+    partida/                 → inicia la partida, sirve preguntas y corrige respuestas
+    admin/                   → generación con Gemini y revisión de preguntas
+components/                  → cabecera y piezas de UI compartidas (botón, campo, aviso...)
+lib/
+  consultas.ts               → sesión y categorías (servidor, deduplicadas por petición)
+  acceso.ts                  → exigirAdmin() para layouts y páginas de /admin
+  reglas.ts                  → duración, vidas y límites (deben coincidir con schema.sql)
+  validacion.ts              → esquemas zod de lo que entra y sale de la API
+  ia/                        → prompt, cliente de Gemini y validación de lo generado
+  supabase/                  → clientes de Supabase (navegador / servidor / service_role)
+supabase/schema.sql          → tablas, políticas RLS y funciones, listo para correr
+scripts/migracion/           → migración de datos desde Supabase en la nube
+Dockerfile, docker-compose.yml → imagen standalone y servicio detrás de Caddy
 ```
 
 ## 🗺️ Roadmap
