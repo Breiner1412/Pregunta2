@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { crearClienteServidor } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { rutaInternaSegura } from '@/lib/redireccion'
 import { urlDelSitio } from '@/lib/sitio'
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const next = rutaInternaSegura(searchParams.get('next'))
 
   if (code) {
-    const supabase = await createClient()
+    const supabase = await crearClienteServidor()
     const { error } = await supabase.auth.exchangeCodeForSession(code)
 
     if (!error) {

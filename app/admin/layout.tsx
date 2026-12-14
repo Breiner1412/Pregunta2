@@ -1,18 +1,8 @@
-import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
+import { exigirAdmin } from '@/lib/acceso'
 
-// Todo lo que cuelga de /admin se protege aquí, en el servidor: sin sesión
-// se va al login, y sin fila en trivia.admins se vuelve al juego.
+// Todo lo que cuelga de /admin se protege en el servidor. Las páginas
+// vuelven a llamar a exigirAdmin() antes de leer datos (ver lib/acceso.ts).
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) redirect('/login')
-
-  const { data: esAdmin } = await supabase.rpc('es_admin')
-  if (esAdmin !== true) redirect('/jugar')
-
+  await exigirAdmin()
   return children
 }

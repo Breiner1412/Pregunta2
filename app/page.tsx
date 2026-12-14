@@ -1,65 +1,73 @@
-import Link from "next/link";
+import Link from 'next/link'
+import { unstable_rethrow } from 'next/navigation'
+import { clasesBoton } from '@/components/ui'
+import { obtenerCategoriasActivas } from '@/lib/consultas'
+import { DURACION_PREGUNTA_MS, VIDAS_INICIALES } from '@/lib/reglas'
+import type { Categoria } from '@/types/game'
 
-const CATEGORIAS_DESTACADAS = [
-  "Cultura General",
-  "Ciencia",
-  "Deportes",
-  "Música",
-  "Anime y Manga",
-  "Películas",
-  "Cómics",
-  "Series",
-];
+// La portada no debe caerse si la base falla: sin categorías, solo se
+// omiten los accesos directos.
+async function categoriasOVacio(): Promise<Categoria[]> {
+  try {
+    return await obtenerCategoriasActivas()
+  } catch (error) {
+    unstable_rethrow(error)
+    console.error('[portada]', error)
+    return []
+  }
+}
 
-export default function Home() {
+export default async function Home() {
+  const categorias = await categoriasOVacio()
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-6 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
       <div className="max-w-lg">
-        <p className="font-mono text-xs tracking-[0.3em] text-accent uppercase mb-4">
-          15s por pregunta · 3 vidas · sin límite
+        <p className="mb-4 font-mono text-xs uppercase tracking-[0.3em] text-accent">
+          {DURACION_PREGUNTA_MS / 1000}s por pregunta · {VIDAS_INICIALES} vidas · sin límite
         </p>
-        <h1 className="font-display text-4xl sm:text-5xl leading-tight mb-4 text-paper [text-shadow:0_0_35px_rgba(255,61,113,0.35)]">
+        <h1 className="mb-4 font-display text-4xl leading-tight text-paper [text-shadow:0_0_35px_rgba(255,61,113,0.35)] sm:text-5xl">
           ANIME
           <br />
           TRIVIA
         </h1>
-        <p className="text-ink-soft mb-8">
+        <p className="mb-8 text-ink-soft">
           Preguntas de anime, manga y cultura geek — potenciadas por IA, cada vez más difíciles,
           cada vez más nuevas.
         </p>
 
-        <div className="flex flex-col gap-3 w-full max-w-xs mx-auto mb-8">
-          <Link
-            href="/jugar"
-            className="p-3 rounded-xl bg-brand text-paper font-bold hover:brightness-110 transition shadow-[0_0_25px_-8px_rgba(255,61,113,0.6)]"
-          >
+        <div className="mx-auto mb-10 flex w-full max-w-xs flex-col gap-3">
+          <Link href="/jugar" className={clasesBoton('primario')}>
             ▶ Jugar ahora
           </Link>
-          <Link
-            href="/login"
-            className="p-3 rounded-xl border border-white/15 text-paper font-medium hover:bg-white/5 transition"
-          >
-            Iniciar sesión
-          </Link>
-          <Link
-            href="/ranking"
-            className="p-3 rounded-xl border border-white/15 text-paper font-medium hover:bg-white/5 transition"
-          >
+          <Link href="/ranking" className={clasesBoton('secundario')}>
             🏆 Ver ranking
           </Link>
         </div>
 
-        <div className="flex flex-wrap justify-center gap-2">
-          {CATEGORIAS_DESTACADAS.map((c) => (
-            <span
-              key={c}
-              className="text-xs font-mono uppercase tracking-wide px-3 py-1 rounded-full border border-white/10 text-ink-soft"
+        {categorias.length > 0 && (
+          <section aria-labelledby="titulo-categorias">
+            <h2
+              id="titulo-categorias"
+              className="mb-3 font-mono text-xs uppercase tracking-widest text-ink-soft"
             >
-              {c}
-            </span>
-          ))}
-        </div>
+              O empieza directo en una categoría
+            </h2>
+            <ul className="flex flex-wrap justify-center gap-2">
+              {categorias.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    href={`/jugar?categoria=${encodeURIComponent(c.slug)}`}
+                    className="block rounded-full border border-white/10 px-3 py-1 font-mono text-xs uppercase tracking-wide text-ink-soft transition hover:border-accent/60 hover:text-paper"
+                  >
+                    {c.nombre}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
     </div>
-  );
+  )
 }

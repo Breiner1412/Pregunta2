@@ -1,5 +1,5 @@
-import nextConfig from "eslint-config-next";
+import nextConfig from 'eslint-config-next'
 
-const eslintConfig = [...nextConfig];
+const eslintConfig = [...nextConfig]
 
-export default eslintConfig;
+export default eslintConfig

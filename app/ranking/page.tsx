@@ -1,14 +1,16 @@
-'use client'
-
-import { useState, useEffect } from 'react'
+import type { Metadata } from 'next'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/client'
+import { obtenerCategoriasActivas, obtenerSesion } from '@/lib/consultas'
+import { crearClienteServidor } from '@/lib/supabase/server'
 import type { Categoria, PerfilRanking } from '@/types/game'
+import { FilaRanking } from './FilaRanking'
+
+export const metadata: Metadata = { title: 'Ranking' }
 
 const TOP_N = 20
+const COLUMNAS = 'usuario_id, mejor_puntaje, partidas_jugadas, perfiles(nombre_usuario)'
 
-// Fila de mejores_puntajes con el perfil embebido; los tipos generados de
-// Supabase ya la describen, así que no hace falta castear.
+// Fila de mejores_puntajes con el perfil embebido.
 interface FilaEmbebida {
   usuario_id: string
   mejor_puntaje: number
@@ -25,196 +27,128 @@ function aEntrada(fila: FilaEmbebida): PerfilRanking {
   }
 }
 
-export default function RankingPage() {
-  const [supabase] = useState(createClient)
+interface PuestoPropio {
+  entrada: PerfilRanking
+  posicion: number
+}
 
-  const [categorias, setCategorias] = useState<Categoria[]>([])
-  const [categoriaActiva, setCategoriaActiva] = useState<string | null>(null) // null = Mezclado
-  const [usuarioId, setUsuarioId] = useState<string | null>(null)
+// null = Mezclado. Los errores se lanzan: mejor una página de error que
+// "todavía nadie tiene puntaje" cuando en realidad la base no respondió.
+async function leerRanking(categoriaId: string | null, usuarioId: string | null) {
+  const supabase = await crearClienteServidor()
 
-  const [ranking, setRanking] = useState<PerfilRanking[]>([])
-  const [cargandoRanking, setCargandoRanking] = useState(true)
-  const [propio, setPropio] = useState<PerfilRanking | null>(null)
-  const [posicionPropia, setPosicionPropia] = useState<number | null>(null)
+  const base = supabase.from('mejores_puntajes').select(COLUMNAS)
+  const top = await (
+    categoriaId ? base.eq('categoria_id', categoriaId) : base.is('categoria_id', null)
+  )
+    .order('mejor_puntaje', { ascending: false })
+    .limit(TOP_N)
+  if (top.error) throw new Error(`No se pudo leer el ranking: ${top.error.message}`)
 
-  useEffect(() => {
-    async function cargarInicial() {
-      const { data: cats } = await supabase
-        .from('categorias')
-        .select('id, nombre, slug, grupo')
-        .eq('activa', true)
-        .order('orden')
-      if (cats) setCategorias(cats)
-
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (user) setUsuarioId(user.id)
-    }
-    cargarInicial()
-  }, [supabase])
-
-  useEffect(() => {
-    // Si el usuario cambia de categoría antes de que termine esta carga,
-    // su resultado se descarta para no pisar el de la categoría nueva.
-    let cancelado = false
-
-    async function cargarRanking() {
-      setCargandoRanking(true)
-      setPropio(null)
-      setPosicionPropia(null)
-
-      let query = supabase
-        .from('mejores_puntajes')
-        .select('usuario_id, mejor_puntaje, partidas_jugadas, perfiles(nombre_usuario)')
-        .order('mejor_puntaje', { ascending: false })
-        .limit(TOP_N)
-
-      query = categoriaActiva
-        ? query.eq('categoria_id', categoriaActiva)
-        : query.is('categoria_id', null)
-
-      const { data } = await query
-      const entradas = (data ?? []).map(aEntrada)
-
-      if (cancelado) return
-      setRanking(entradas)
-
-      if (usuarioId) {
-        const yaEsta = entradas.find((e) => e.usuario_id === usuarioId)
-        if (yaEsta) {
-          setPropio(yaEsta)
-        } else {
-          let queryPropio = supabase
-            .from('mejores_puntajes')
-            .select('usuario_id, mejor_puntaje, partidas_jugadas, perfiles(nombre_usuario)')
-            .eq('usuario_id', usuarioId)
-
-          queryPropio = categoriaActiva
-            ? queryPropio.eq('categoria_id', categoriaActiva)
-            : queryPropio.is('categoria_id', null)
-
-          const { data: propioData } = await queryPropio.maybeSingle()
-          if (cancelado) return
-
-          if (propioData) {
-            setPropio(aEntrada(propioData))
-
-            const { data: posicion } = await supabase.rpc('obtener_posicion_categoria', {
-              p_usuario: usuarioId,
-              p_categoria: categoriaActiva ?? undefined,
-            })
-            if (cancelado) return
-            if (typeof posicion === 'number') setPosicionPropia(posicion)
-          }
-        }
-      }
-
-      setCargandoRanking(false)
-    }
-    cargarRanking()
-
-    return () => {
-      cancelado = true
-    }
-  }, [supabase, categoriaActiva, usuarioId])
-
-  function medalla(posicion: number) {
-    if (posicion === 1) return '🥇'
-    if (posicion === 2) return '🥈'
-    if (posicion === 3) return '🥉'
-    return null
+  const entradas = top.data.map(aEntrada)
+  if (!usuarioId || entradas.some((e) => e.usuario_id === usuarioId)) {
+    return { entradas, propio: null }
   }
 
+  // El usuario no está en el top: se busca su fila y su posición aparte.
+  const basePropio = supabase.from('mejores_puntajes').select(COLUMNAS).eq('usuario_id', usuarioId)
+  const propio = await (
+    categoriaId ? basePropio.eq('categoria_id', categoriaId) : basePropio.is('categoria_id', null)
+  ).maybeSingle()
+  if (propio.error) throw new Error(`No se pudo leer tu puntaje: ${propio.error.message}`)
+  if (!propio.data) return { entradas, propio: null }
+
+  const posicion = await supabase.rpc('obtener_posicion_categoria', {
+    p_usuario: usuarioId,
+    p_categoria: categoriaId ?? undefined,
+  })
+  if (posicion.error) throw new Error(`No se pudo leer tu posición: ${posicion.error.message}`)
+
+  const puesto: PuestoPropio | null =
+    typeof posicion.data === 'number'
+      ? { entrada: aEntrada(propio.data), posicion: posicion.data }
+      : null
+  return { entradas, propio: puesto }
+}
+
+function Pestanas({ categorias, activa }: { categorias: Categoria[]; activa: Categoria | null }) {
+  const opciones = [{ slug: null, nombre: '🎲 Mezclado' }, ...categorias]
   return (
-    <div className="max-w-xl mx-auto p-6">
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-3xl font-bold">🏆 Ranking</h1>
-        <Link href="/jugar" className="text-accent hover:underline text-sm">
-          ← Jugar
-        </Link>
-      </div>
-
-      <div className="flex gap-2 overflow-x-auto pb-2 mb-6 -mx-6 px-6">
-        <button
-          onClick={() => setCategoriaActiva(null)}
-          className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition ${
-            categoriaActiva === null
-              ? 'bg-brand text-paper'
-              : 'bg-surface text-ink-soft border border-white/5'
-          }`}
-        >
-          🎲 Mezclado
-        </button>
-        {categorias.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setCategoriaActiva(c.id)}
-            className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition ${
-              categoriaActiva === c.id
-                ? 'bg-brand text-paper'
-                : 'bg-surface text-ink-soft border border-white/5'
-            }`}
-          >
-            {c.nombre}
-          </button>
-        ))}
-      </div>
-
-      {cargandoRanking ? (
-        <p className="text-ink-soft text-center py-10 font-mono text-sm">cargando ranking...</p>
-      ) : ranking.length === 0 ? (
-        <p className="text-ink-soft text-center py-10">
-          Todavía nadie tiene puntaje en esta categoría. ¡Sé el primero!
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {ranking.map((p, idx) => {
-            const posicion = idx + 1
-            const esUsuarioActual = usuarioId === p.usuario_id
-            return (
-              <div
-                key={p.usuario_id}
-                className={`flex items-center justify-between p-3 rounded-xl border ${
-                  esUsuarioActual ? 'bg-brand/10 border-brand/40' : 'bg-surface border-white/5'
+    <nav aria-label="Categoría del ranking" className="-mx-6 mb-6 overflow-x-auto px-6 pb-2">
+      <ul className="flex gap-2">
+        {opciones.map((c) => {
+          const esActiva = (activa?.slug ?? null) === c.slug
+          return (
+            <li key={c.slug ?? 'mezclado'}>
+              <Link
+                href={c.slug ? `/ranking?categoria=${encodeURIComponent(c.slug)}` : '/ranking'}
+                aria-current={esActiva ? 'page' : undefined}
+                scroll={false}
+                className={`block whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition ${
+                  esActiva
+                    ? 'bg-brand text-paper'
+                    : 'border border-white/5 bg-surface text-ink-soft hover:text-paper'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 shrink-0 text-center font-mono font-bold text-ink-soft">
-                    {medalla(posicion) || posicion}
-                  </span>
-                  <span className="font-medium text-paper truncate">
-                    {p.nombre_usuario}
-                    {esUsuarioActual && <span className="text-accent"> (tú)</span>}
-                  </span>
-                </div>
-                <div className="text-right shrink-0 pl-2">
-                  <div className="font-mono font-bold text-brand">{p.mejor_puntaje} pts</div>
-                  <div className="text-xs text-ink-soft">{p.partidas_jugadas} partidas</div>
-                </div>
-              </div>
-            )
-          })}
+                {c.nombre}
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
+export default async function RankingPage({ searchParams }: PageProps<'/ranking'>) {
+  const [categorias, sesion, { categoria: slug }] = await Promise.all([
+    obtenerCategoriasActivas(),
+    obtenerSesion(),
+    searchParams,
+  ])
+
+  const activa = categorias.find((c) => c.slug === slug) ?? null
+  const usuarioId = sesion.estado === 'invitado' ? null : sesion.usuarioId
+  const { entradas, propio } = await leerRanking(activa?.id ?? null, usuarioId)
+
+  return (
+    <div className="mx-auto w-full max-w-xl p-6">
+      <h1 className="mb-4 text-3xl font-bold">🏆 Ranking</h1>
+      <Pestanas categorias={categorias} activa={activa} />
+
+      {entradas.length === 0 ? (
+        <div className="py-10 text-center">
+          <p className="mb-4 text-ink-soft">
+            Todavía nadie tiene puntaje en {activa?.nombre ?? 'Mezclado'}. ¡Sé el primero!
+          </p>
+          <Link
+            href={activa ? `/jugar?categoria=${encodeURIComponent(activa.slug)}` : '/jugar'}
+            className="text-accent hover:underline"
+          >
+            Jugar ahora →
+          </Link>
+        </div>
+      ) : (
+        <ol className="space-y-2">
+          {entradas.map((p, idx) => (
+            <li key={p.usuario_id}>
+              <FilaRanking entrada={p} posicion={idx + 1} esPropia={p.usuario_id === usuarioId} />
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {propio && (
+        <div className="mt-6">
+          <p className="mb-2 font-mono text-xs uppercase tracking-wide text-ink-soft">
+            Tu posición
+          </p>
+          <FilaRanking entrada={propio.entrada} posicion={propio.posicion} esPropia destacada />
         </div>
       )}
 
-      {!cargandoRanking && propio && posicionPropia && (
-        <div className="mt-6 p-3 rounded-xl bg-accent/10 border border-accent/30 flex items-center justify-between">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-8 shrink-0 text-center font-mono font-bold text-ink-soft">
-              #{posicionPropia}
-            </span>
-            <span className="font-medium text-paper truncate">{propio.nombre_usuario} (tú)</span>
-          </div>
-          <div className="text-right shrink-0 pl-2">
-            <div className="font-mono font-bold text-brand">{propio.mejor_puntaje} pts</div>
-            <div className="text-xs text-ink-soft">{propio.partidas_jugadas} partidas</div>
-          </div>
-        </div>
-      )}
-
-      {!cargandoRanking && !usuarioId && (
-        <p className="text-center text-sm text-ink-soft mt-6">
+      {sesion.estado === 'invitado' && (
+        <p className="mt-6 text-center text-sm text-ink-soft">
           <Link href="/login" className="text-accent hover:underline">
             Inicia sesión
           </Link>{' '}
